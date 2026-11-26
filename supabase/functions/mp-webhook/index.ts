@@ -2,7 +2,9 @@ import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
 import { dispatchOrderEmails } from '../_shared/emailNotifier.ts';
 import {
   createServiceClient,
+  isMpOrderId,
   mapMpStatusToPaymentStatus,
+  resolveMpOrderPaymentStatus,
   updateOrderPaymentSafe,
 } from '../_shared/mpHelpers.ts';
 import { notifyOrderWhatsapp } from '../_shared/whatsappNotifier.ts';
@@ -24,14 +26,14 @@ Deno.serve(async (req: Request) => {
     }
 
     const dataObj = (body.data as Record<string, unknown> | undefined) ?? {};
-    const paymentId = String(
+    const resourceId = String(
       dataObj.id ??
         url.searchParams.get('data.id') ??
         url.searchParams.get('id') ??
         '',
     ).trim();
 
-    if (!paymentId) {
+    if (!resourceId) {
       return jsonResponse({ received: true, ignored: true }, 200);
     }
 
@@ -47,10 +49,15 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ received: true, skipped: 'mp_access_token_missing' }, 200);
     }
 
-    const mpRes = await fetch(
-      `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
-      { headers: { Authorization: `Bearer ${mpAccessToken}` } },
-    );
+    const topic = String(body.type ?? url.searchParams.get('type') ?? url.searchParams.get('topic') ?? '').toLowerCase();
+    const useOrdersApi = topic === 'order' || topic === 'orders' || isMpOrderId(resourceId);
+    const endpoint = useOrdersApi
+      ? `https://api.mercadopago.com/v1/orders/${encodeURIComponent(resourceId)}`
+      : `https://api.mercadopago.com/v1/payments/${encodeURIComponent(resourceId)}`;
+
+    const mpRes = await fetch(endpoint, {
+      headers: { Authorization: `Bearer ${mpAccessToken}` },
+    });
 
     if (!mpRes.ok) {
       return jsonResponse({ received: true, mp_lookup_status: mpRes.status }, 200);
@@ -73,7 +80,7 @@ Deno.serve(async (req: Request) => {
       const { data } = await serviceClient
         .from('orders')
         .select('id, status, payment_status')
-        .eq('mp_payment_id', paymentId)
+        .eq('mp_payment_id', resourceId)
         .maybeSingle();
       order = data as { id: string; status: string; payment_status: string } | null;
     }
@@ -82,12 +89,15 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ received: true, order_found: false }, 200);
     }
 
-    const nextPaymentStatus = mapMpStatusToPaymentStatus(String(mpData.status ?? 'pending'));
+    const nextPaymentStatus = useOrdersApi
+      ? resolveMpOrderPaymentStatus(mpData).paymentStatus
+      : mapMpStatusToPaymentStatus(String(mpData.status ?? 'pending'), mpData.status_detail as string | null);
+
     const wasApproved = order.payment_status === 'approved';
     const wasCancelled = order.status === 'cancelled';
 
     const nextOrderStatus = await updateOrderPaymentSafe(serviceClient, order, nextPaymentStatus, {
-      mp_payment_id: paymentId,
+      mp_payment_id: resourceId,
     });
 
     if (nextPaymentStatus === 'approved' && !wasApproved) {

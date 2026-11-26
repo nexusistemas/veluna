@@ -2,8 +2,11 @@ import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
 import { dispatchOrderEmails } from '../_shared/emailNotifier.ts';
 import {
   createServiceClient,
+  isMpOrderId,
   mapMpStatusToPaymentStatus,
+  resolveMpOrderPaymentStatus,
   updateOrderPaymentSafe,
+  type LocalPaymentStatus,
 } from '../_shared/mpHelpers.ts';
 import { notifyOrderWhatsapp } from '../_shared/whatsappNotifier.ts';
 
@@ -56,23 +59,26 @@ Deno.serve(async (req: Request) => {
     let approvedCount = 0;
 
     for (const order of candidates) {
-      let mpStatus: string | null = null;
+      let mapped: LocalPaymentStatus = 'pending';
+      const useOrdersApi = isMpOrderId(order.mp_payment_id);
+
       if (order.mp_payment_id && mpAccessToken) {
         try {
-          const mpRes = await fetch(
-            `https://api.mercadopago.com/v1/payments/${encodeURIComponent(order.mp_payment_id)}`,
-            { headers: { Authorization: `Bearer ${mpAccessToken}` } },
-          );
+          const getUrl = useOrdersApi
+            ? `https://api.mercadopago.com/v1/orders/${encodeURIComponent(order.mp_payment_id)}`
+            : `https://api.mercadopago.com/v1/payments/${encodeURIComponent(order.mp_payment_id)}`;
+          const mpRes = await fetch(getUrl, { headers: { Authorization: `Bearer ${mpAccessToken}` } });
           if (mpRes.ok) {
-            const mpData = (await mpRes.json()) as { status?: string };
-            mpStatus = mpData.status ?? null;
+            const mpData = (await mpRes.json()) as Record<string, unknown>;
+            mapped = useOrdersApi
+              ? resolveMpOrderPaymentStatus(mpData).paymentStatus
+              : mapMpStatusToPaymentStatus(String(mpData.status ?? 'pending'), mpData.status_detail as string | null);
           }
         } catch {
           // Segue com expiração local se consulta ao MP oscilar
         }
       }
 
-      const mapped = mapMpStatusToPaymentStatus(mpStatus);
       if (mapped === 'approved') {
         await updateOrderPaymentSafe(serviceClient, order, 'approved');
         await Promise.all([
@@ -84,17 +90,30 @@ Deno.serve(async (req: Request) => {
       }
 
       if (order.mp_payment_id && mpAccessToken && mapped === 'pending') {
-        await fetch(
-          `https://api.mercadopago.com/v1/payments/${encodeURIComponent(order.mp_payment_id)}`,
-          {
-            method: 'PUT',
-            headers: {
-              Authorization: `Bearer ${mpAccessToken}`,
-              'Content-Type': 'application/json',
+        if (useOrdersApi) {
+          await fetch(
+            `https://api.mercadopago.com/v1/orders/${encodeURIComponent(order.mp_payment_id)}/cancel`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${mpAccessToken}`,
+                'X-Idempotency-Key': `exp-${order.id}-${Date.now()}`,
+              },
             },
-            body: JSON.stringify({ status: 'cancelled' }),
-          },
-        ).catch(() => {});
+          ).catch(() => {});
+        } else {
+          await fetch(
+            `https://api.mercadopago.com/v1/payments/${encodeURIComponent(order.mp_payment_id)}`,
+            {
+              method: 'PUT',
+              headers: {
+                Authorization: `Bearer ${mpAccessToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ status: 'cancelled' }),
+            },
+          ).catch(() => {});
+        }
       }
 
       const { data: updatedRows } = await serviceClient
