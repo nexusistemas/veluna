@@ -1,6 +1,7 @@
 import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
 import { dispatchOrderEmails } from '../_shared/emailNotifier.ts';
 import { processCardOrderPayment } from '../_shared/mpCardOrder.ts';
+import { refundOrderPayment } from '../_shared/mpRefundOrder.ts';
 import {
   createServiceClient,
   extractFirstMpPayment,
@@ -26,7 +27,7 @@ Deno.serve(async (req: Request) => {
 
   try {
     const body = (await req.json()) as {
-      action?: 'pix' | 'card' | 'preference' | 'sync_status';
+      action?: 'pix' | 'card' | 'preference' | 'sync_status' | 'refund';
       order_id?: string;
       public_access_token?: string;
       card_form_data?: Record<string, unknown>;
@@ -41,7 +42,10 @@ Deno.serve(async (req: Request) => {
     const { data: order, error: orderErr } = await serviceClient.from('orders').select('*').eq('id', orderId).maybeSingle();
     if (orderErr || !order) return jsonResponse({ error: 'Pedido não encontrado.' }, 404);
 
-    const authorized = Boolean(publicToken && order.public_access_token === publicToken) || (await isRequestAdmin(req, serviceClient));
+    const adminCaller = await isRequestAdmin(req, serviceClient);
+    const authorized = action === 'refund'
+      ? adminCaller
+      : Boolean(publicToken && order.public_access_token === publicToken) || adminCaller;
     if (!authorized) return jsonResponse({ error: 'Não autorizado para acessar este pedido.' }, 401);
 
     const [secretsRes, settingsRes] = await Promise.all([
@@ -191,6 +195,15 @@ Deno.serve(async (req: Request) => {
       }
 
       return jsonResponse({ ok: true, payment_status: resolved.paymentStatus, order_status: orderStatus, mp_status: resolved.rawStatus });
+    }
+
+    if (action === 'refund') {
+      const result = await refundOrderPayment({
+        serviceClient,
+        order: order as Record<string, unknown>,
+        mpAccessToken,
+      });
+      return jsonResponse(result.body, result.ok ? 200 : (result.status ?? 400));
     }
 
     return jsonResponse({ error: 'Ação inválida.' }, 400);

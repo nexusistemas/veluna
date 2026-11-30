@@ -32,6 +32,13 @@ export interface SyncPaymentStatusResponse {
   mp_status?: string | null;
 }
 
+export interface RefundPaymentResponse {
+  ok: boolean;
+  payment_status: PaymentStatus;
+  order_status: OrderStatus;
+  mp_refund_status?: string | null;
+}
+
 async function extractFunctionErrorMessage(error: unknown): Promise<string> {
   if (error && typeof error === 'object' && 'context' in error) {
     const context = (error as { context?: { json?: () => Promise<unknown> } }).context;
@@ -115,5 +122,12 @@ export function syncOrderPaymentStatus(
     action: 'sync_status',
     order_id: orderId,
     public_access_token: publicToken,
+  });
+}
+
+export function refundOrderPaymentAdmin(orderId: string): Promise<RefundPaymentResponse> {
+  return invokeMpCreatePayment<RefundPaymentResponse>({
+    action: 'refund',
+    order_id: orderId,
   });
 }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, MessageCircle, Trash2 } from 'lucide-react';
 import { ORDER_QUICK_STATUS_OPTIONS } from '../../../constants/orderStatusOptions';
 import { onlyDigits } from '../../../lib/formatters';
+import OrderRefundBox from './OrderRefundBox';
 import {
   approveOrderPaymentManuallyAdmin,
   deleteOrderPermanentlyAdmin,
@@ -168,6 +169,14 @@ export default function OrderActionsPanel({
           </p>
         )}
       </div>
+
+      <OrderRefundBox
+        order={order}
+        disabled={busy}
+        onBusyChange={setBusy}
+        onOrderUpdated={onOrderUpdated}
+        onError={onError}
+      />
 
       {order.status !== 'cancelled' && (
         <div className="border-t border-stone-100 pt-3">
