@@ -1,5 +1,6 @@
 import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
 import { dispatchOrderEmails } from '../_shared/emailNotifier.ts';
+import { processCardOrderPayment } from '../_shared/mpCardOrder.ts';
 import {
   createServiceClient,
   extractFirstMpPayment,
@@ -121,64 +122,20 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: 'Dados do cartão não enviados.' }, 400);
       }
 
-      const rawPayer = (cardData.payer as Record<string, unknown> | undefined) ?? {};
-      const rawId = rawPayer.identification as { type?: string; number?: string } | undefined;
-      const payerEmail = String(rawPayer.email || order.customer_email || defaultEmail).trim();
-      const paymentMethodId = String(cardData.payment_method_id ?? '').trim();
-      const paymentTypeId = String(cardData.payment_type_id ?? 'credit_card').trim() || 'credit_card';
-      const descriptor = storeName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9 ]/g, '').trim().slice(0, 13);
-
-      const mpRes = await fetch('https://api.mercadopago.com/v1/orders', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${mpAccessToken}`,
-          'Content-Type': 'application/json',
-          'X-Idempotency-Key': `card-ord-${order.id}-${Date.now()}`,
-        },
-        body: JSON.stringify({
-          type: 'online',
-          processing_mode: 'automatic',
-          total_amount: orderTotalStr,
-          external_reference: order.id,
-          description: `Pedido #${order.order_number} - ${storeName}`.slice(0, 150),
-          payer: {
-            email: payerEmail,
-            first_name: firstName,
-            ...(lastName ? { last_name: lastName } : {}),
-            ...(rawId?.number ? { identification: { type: rawId.type || 'CPF', number: String(rawId.number).replace(/\D/g, '') } } : {}),
-          },
-          transactions: {
-            payments: [{
-              amount: orderTotalStr,
-              payment_method: {
-                ...(paymentMethodId ? { id: paymentMethodId } : {}),
-                type: paymentTypeId,
-                token: String(cardData.token ?? ''),
-                installments: Number(cardData.installments) || 1,
-                ...(descriptor ? { statement_descriptor: descriptor } : {}),
-              },
-            }],
-          },
-        }),
+      const result = await processCardOrderPayment({
+        serviceClient,
+        req,
+        order: order as Record<string, unknown>,
+        mpAccessToken,
+        storeName,
+        orderTotalStr,
+        defaultEmail,
+        firstName,
+        lastName,
+        cardData,
       });
 
-      const mpData = (await mpRes.json()) as Record<string, unknown>;
-      if (!mpRes.ok) {
-        return jsonResponse({ error: extractMpErrorMessage(mpData, 'Erro ao processar cartão na API Orders do Mercado Pago.') }, 400);
-      }
-
-      const mpOrderId = mpData.id ? String(mpData.id) : null;
-      const { paymentStatus, rawStatus, statusDetail } = resolveMpOrderPaymentStatus(mpData);
-      await updateOrderPaymentSafe(serviceClient, order, paymentStatus, { mp_payment_id: mpOrderId });
-
-      if (paymentStatus === 'approved' && order.payment_status !== 'approved') {
-        await Promise.all([
-          notifyOrderWhatsapp({ serviceClient, orderId: order.id, event: 'payment_approved' }).catch(() => {}),
-          dispatchOrderEmails(serviceClient, { orderId: order.id, event: 'payment_approved' }).catch(() => {}),
-        ]);
-      }
-
-      return jsonResponse({ ok: true, mp_payment_id: mpOrderId, status: rawStatus, status_detail: statusDetail, payment_status: paymentStatus });
+      return jsonResponse(result.body, result.ok ? 200 : (result.status ?? 400));
     }
 
     if (action === 'preference') {

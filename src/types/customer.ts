@@ -13,8 +13,25 @@ export interface CustomerProfile {
   neighborhood: string;
   city: string;
   state: string;
+  mp_customer_id?: string;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface CustomerSavedCard {
+  id: string;
+  user_id: string;
+  mp_customer_id: string;
+  mp_card_id: string;
+  brand: string;
+  brand_name: string;
+  payment_type: string;
+  first_six_digits: string;
+  last_four_digits: string;
+  expiration_month: number;
+  expiration_year: number;
+  cardholder_name: string;
+  created_at: string;
 }
 
 export interface CustomerOrderItemSummary {

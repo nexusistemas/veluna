@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, MessageCircle, Trash2 } from 'lucide-react';
+import { ORDER_QUICK_STATUS_OPTIONS } from '../../../constants/orderStatusOptions';
 import { onlyDigits } from '../../../lib/formatters';
 import {
   approveOrderPaymentManuallyAdmin,
@@ -23,14 +24,7 @@ interface OrderActionsPanelProps {
   onError: (message: string | null) => void;
 }
 
-const STATUS_ACTIONS: Array<{ value: OrderStatus; label: string }> = [
-  { value: 'pending_payment', label: 'Aguardando Pagamento' },
-  { value: 'paid', label: 'Pago' },
-  { value: 'preparing', label: 'Separando' },
-  { value: 'ready_for_pickup', label: 'Pronto p/ Retirada' },
-  { value: 'out_for_delivery', label: 'Saiu p/ Entrega' },
-  { value: 'completed', label: 'Concluído' },
-];
+const STATUS_ACTIONS = ORDER_QUICK_STATUS_OPTIONS;
 
 export default function OrderActionsPanel({
   order,

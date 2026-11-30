@@ -2,30 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, Loader2, RefreshCw, Search, ShoppingBag, Volume2, VolumeX } from 'lucide-react';
 import OrderDetailsModal from '../../components/admin/orders/OrderDetailsModal';
 import OrderListCard from '../../components/admin/orders/OrderListCard';
+import {
+  ADMIN_ORDER_STATUS_TABS,
+  matchesAdminOrderTab,
+  type AdminOrderStatusTab,
+} from '../../constants/orderStatusOptions';
 import { useStoreSettings } from '../../contexts/StoreSettingsContext';
 import { onlyDigits } from '../../lib/formatters';
 import { isSoundMuted, playNewOrderChime, setSoundMuted } from '../../lib/soundAlert';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
-import { deleteOrderPermanentlyAdmin, listOrdersAdmin, type AdminOrderWithItems } from '../../services/ordersAdminService';
+import { deleteOrderPermanentlyAdmin, listOrdersAdmin, updateOrderStatusAdmin, type AdminOrderWithItems } from '../../services/ordersAdminService';
 import type { OrderStatus } from '../../types/database';
 
 type ChannelFilter = 'all' | 'online' | 'pos';
-type StatusTab = 'all' | 'pending' | 'paid_prep' | 'logistics' | 'completed' | 'cancelled';
-
-const STATUS_TABS: Array<{ id: StatusTab; label: string }> = [
-  { id: 'all', label: 'Todos' }, { id: 'pending', label: 'Pendentes' },
-  { id: 'paid_prep', label: 'Pagos / Separar' }, { id: 'logistics', label: 'Entrega / Retirada' },
-  { id: 'completed', label: 'Concluídos' }, { id: 'cancelled', label: 'Cancelados' },
-];
-
-function matchesStatusTab(status: OrderStatus, tab: StatusTab): boolean {
-  if (tab === 'all') return true;
-  if (tab === 'pending') return status === 'pending' || status === 'pending_payment';
-  if (tab === 'paid_prep') return status === 'paid' || status === 'confirmed' || status === 'preparing';
-  if (tab === 'logistics') return status === 'ready_for_pickup' || status === 'ready' || status === 'out_for_delivery';
-  if (tab === 'completed') return status === 'completed' || status === 'delivered';
-  return status === 'cancelled';
-}
 
 export default function OrdersPage() {
   const { settings } = useStoreSettings();
@@ -33,8 +22,9 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
-  const [statusTab, setStatusTab] = useState<StatusTab>('all');
+  const [statusTab, setStatusTab] = useState<AdminOrderStatusTab>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [muted, setMuted] = useState<boolean>(() => isSoundMuted());
   const [newOrderNotice, setNewOrderNotice] = useState(false);
@@ -85,6 +75,19 @@ export default function OrdersPage() {
     if (!next) playNewOrderChime();
   };
 
+  const handleQuickStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
+    setUpdatingStatusId(orderId);
+    try {
+      await updateOrderStatusAdmin(orderId, nextStatus);
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o)));
+      void loadOrders(true);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Erro ao atualizar status do pedido.');
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
   const handleDeleteOrder = async (order: AdminOrderWithItems) => {
     const ok = window.confirm(
       `Excluir definitivamente o Pedido #${order.order_number} (${order.customer_name})? Esta ação não pode ser desfeita.`,
@@ -108,7 +111,7 @@ export default function OrdersPage() {
     return orders.filter((order) => {
       if (channelFilter === 'online' && order.channel !== 'online') return false;
       if (channelFilter === 'pos' && order.channel !== 'pos' && order.channel !== 'pdv') return false;
-      if (!matchesStatusTab(order.status, statusTab)) return false;
+      if (!matchesAdminOrderTab(order.status, statusTab)) return false;
       if (!q) return true;
       const numMatch = String(order.order_number).toLowerCase().includes(q.replace('#', ''));
       const nameMatch = order.customer_name.toLowerCase().includes(q);
@@ -196,7 +199,7 @@ export default function OrdersPage() {
       </div>
 
       <div className="flex gap-1.5 overflow-x-auto pb-1">
-        {STATUS_TABS.map((tab) => (
+        {ADMIN_ORDER_STATUS_TABS.map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -224,7 +227,9 @@ export default function OrdersPage() {
           {filtered.map((order) => (
             <OrderListCard
               key={order.id} order={order} storeName={settings.store_name} pickupAddress={settings.pickup_address}
-              onManage={setSelectedOrderId} onDelete={(ord) => void handleDeleteOrder(ord)} deleting={deletingId === order.id}
+              onManage={setSelectedOrderId} onDelete={(ord) => void handleDeleteOrder(ord)}
+              onQuickStatusChange={(id, status) => void handleQuickStatusChange(id, status)}
+              updatingStatus={updatingStatusId === order.id} deleting={deletingId === order.id}
             />
           ))}
         </div>

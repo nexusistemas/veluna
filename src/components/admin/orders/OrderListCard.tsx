@@ -1,4 +1,8 @@
 import { Loader2, MessageCircle, Trash2 } from 'lucide-react';
+import {
+  ORDER_QUICK_STATUS_OPTIONS,
+  ORDER_STATUS_BADGE,
+} from '../../../constants/orderStatusOptions';
 import { formatBRL, onlyDigits } from '../../../lib/formatters';
 import type { AdminOrderWithItems } from '../../../services/ordersAdminService';
 import {
@@ -13,22 +17,10 @@ interface OrderListCardProps {
   pickupAddress: string | null;
   onManage: (orderId: string) => void;
   onDelete: (order: AdminOrderWithItems) => void;
+  onQuickStatusChange?: (orderId: string, status: OrderStatus) => void;
+  updatingStatus?: boolean;
   deleting?: boolean;
 }
-
-const STATUS_BADGE: Record<OrderStatus, { label: string; cls: string }> = {
-  pending: { label: 'Pendente', cls: 'bg-amber-100 text-amber-800' },
-  pending_payment: { label: 'Aguard. Pgto', cls: 'bg-amber-100 text-amber-800' },
-  paid: { label: 'Pago', cls: 'bg-emerald-100 text-emerald-800' },
-  confirmed: { label: 'Confirmado', cls: 'bg-emerald-100 text-emerald-800' },
-  preparing: { label: 'Separando', cls: 'bg-sky-100 text-sky-800' },
-  ready: { label: 'Pronto Retirada', cls: 'bg-indigo-100 text-indigo-800' },
-  ready_for_pickup: { label: 'Pronto Retirada', cls: 'bg-indigo-100 text-indigo-800' },
-  out_for_delivery: { label: 'Em Entrega', cls: 'bg-violet-100 text-violet-800' },
-  delivered: { label: 'Entregue', cls: 'bg-stone-200 text-stone-800' },
-  completed: { label: 'Concluído', cls: 'bg-stone-200 text-stone-800' },
-  cancelled: { label: 'Cancelado', cls: 'bg-rose-100 text-rose-800' },
-};
 
 export default function OrderListCard({
   order,
@@ -36,9 +28,11 @@ export default function OrderListCard({
   pickupAddress,
   onManage,
   onDelete,
+  onQuickStatusChange,
+  updatingStatus = false,
   deleting = false,
 }: OrderListCardProps) {
-  const badge = STATUS_BADGE[order.status] ?? {
+  const badge = ORDER_STATUS_BADGE[order.status] ?? {
     label: order.status,
     cls: 'bg-stone-100 text-stone-700',
   };
@@ -100,6 +94,39 @@ export default function OrderListCard({
           {formatBRL(order.total)}
         </p>
       </div>
+
+      {onQuickStatusChange && order.status !== 'cancelled' && (
+        <div className="space-y-1.5 border-t border-stone-100 pt-2.5">
+          <div className="flex items-center justify-between text-[11px] font-bold text-stone-500">
+            <span>Mudar status rápido:</span>
+            {updatingStatus && (
+              <span className="inline-flex items-center gap-1 text-brand">
+                <Loader2 className="h-3 w-3 animate-spin" /> Salvando...
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+            {ORDER_QUICK_STATUS_OPTIONS.map((opt) => {
+              const active = order.status === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  disabled={updatingStatus || active}
+                  onClick={() => onQuickStatusChange(order.id, opt.value)}
+                  className={`min-h-[38px] rounded-xl border px-2 text-[11px] font-bold transition ${
+                    active
+                      ? 'border-brand bg-brand text-white shadow-sm'
+                      : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-brand-200 hover:text-brand disabled:opacity-60'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {waUrl && (

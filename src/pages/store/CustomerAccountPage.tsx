@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
+  CreditCard,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -9,6 +10,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import CustomerAuthGateCard from '../../components/store/CustomerAuthGateCard';
+import CustomerCardsTab from '../../components/store/CustomerCardsTab';
 import CustomerOrdersListCard from '../../components/store/CustomerOrdersListCard';
 import CustomerProfileFormCard from '../../components/store/CustomerProfileFormCard';
 import StoreHeader from '../../components/store/StoreHeader';
@@ -17,7 +19,7 @@ import { formatAccountIdentifier, isInternalCpfEmail } from '../../services/cust
 
 export default function CustomerAccountPage() {
   const { user, isAdmin, loading, signOut } = useAuth();
-  const [activeTab, setActiveTab] = useState<'orders' | 'profile'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'cards' | 'profile'>('orders');
 
   const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
   const displayName =
@@ -90,33 +92,49 @@ export default function CustomerAccountPage() {
               </div>
             </section>
 
-            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-sm">
+            <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-sm">
               <button
                 type="button"
                 onClick={() => setActiveTab('orders')}
-                className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-bold transition ${
+                className={`flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs sm:text-sm font-bold transition ${
                   activeTab === 'orders'
                     ? 'bg-brand text-white shadow-sm'
                     : 'text-stone-600 hover:bg-stone-50'
                 }`}
               >
-                <Package className="h-4 w-4" /> Meus Pedidos
+                <Package className="h-4 w-4 shrink-0" />
+                <span className="truncate">Pedidos</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('cards')}
+                className={`flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs sm:text-sm font-bold transition ${
+                  activeTab === 'cards'
+                    ? 'bg-brand text-white shadow-sm'
+                    : 'text-stone-600 hover:bg-stone-50'
+                }`}
+              >
+                <CreditCard className="h-4 w-4 shrink-0" />
+                <span className="truncate">Cartões</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('profile')}
-                className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-bold transition ${
+                className={`flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs sm:text-sm font-bold transition ${
                   activeTab === 'profile'
                     ? 'bg-brand text-white shadow-sm'
                     : 'text-stone-600 hover:bg-stone-50'
                 }`}
               >
-                <UserRound className="h-4 w-4" /> Meus Dados e Endereço
+                <UserRound className="h-4 w-4 shrink-0" />
+                <span className="truncate">Meus Dados</span>
               </button>
             </div>
 
             {activeTab === 'orders' ? (
               <CustomerOrdersListCard />
+            ) : activeTab === 'cards' ? (
+              <CustomerCardsTab />
             ) : (
               <CustomerProfileFormCard
                 userId={user.id}

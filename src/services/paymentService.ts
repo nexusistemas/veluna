@@ -16,6 +16,7 @@ export interface CardPaymentResponse {
   status: string;
   status_detail?: string | null;
   payment_status: PaymentStatus;
+  card_saved?: boolean;
 }
 
 export interface CheckoutPreferenceResponse {

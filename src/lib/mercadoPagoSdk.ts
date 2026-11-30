@@ -37,8 +37,42 @@ export interface MercadoPagoBricksBuilder {
   ) => Promise<MercadoPagoBrickController>;
 }
 
+export interface MercadoPagoSecureField {
+  mount: (containerId: string) => MercadoPagoSecureField;
+  unmount: () => void;
+  on: (event: string, cb: (data: Record<string, unknown>) => void) => void;
+}
+
+export interface MercadoPagoFieldsBuilder {
+  create: (
+    fieldType: 'cardNumber' | 'expirationDate' | 'securityCode',
+    options?: {
+      placeholder?: string;
+      style?: Record<string, string>;
+    },
+  ) => MercadoPagoSecureField;
+  createCardToken: (data: Record<string, unknown>) => Promise<{ id: string }>;
+}
+
 export interface MercadoPagoInstance {
   bricks: () => MercadoPagoBricksBuilder;
+  fields: MercadoPagoFieldsBuilder;
+  getPaymentMethods: (params: {
+    bin: string;
+  }) => Promise<{ results?: Array<{ id?: string; name?: string; payment_type_id?: string }> }>;
+  getInstallments: (params: {
+    amount: string;
+    bin: string;
+    paymentTypeId?: string;
+  }) => Promise<
+    Array<{
+      payer_costs?: Array<{
+        installments: number;
+        recommended_message?: string;
+        total_amount?: number;
+      }>;
+    }>
+  >;
 }
 
 interface MercadoPagoConstructor {

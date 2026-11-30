@@ -18,3 +18,6 @@ verify_jwt = false
 
 [functions.expire-pending-pix]
 verify_jwt = false
+
+[functions.customer-cards]
+verify_jwt = false
